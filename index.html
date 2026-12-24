@@ -426,13 +426,6 @@
                 </svg>
                 <span>照片</span>
             </button>
-            <button id="btnShape" type="button" aria-label="变字">
-                <svg viewBox="0 0 24 24">
-                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
-                    <path d="M18.4 15.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z" />
-                </svg>
-                <span>变字</span>
-            </button>
             <button id="btnFull" type="button" aria-label="全屏">
                 <svg viewBox="0 0 24 24">
                     <path d="M4 9.2V4h5.2M19.9 14.8V20h-5.2M20 9.2V4h-5.2M4 14.8V20h5.2" />
@@ -452,9 +445,9 @@
             <div class="rule"></div>
             <ul class="gestures">
                 <li><b>抬起手</b>　左右移动，树跟着转</li>
-                <li><b>捏合</b>　放大你指到的那张照片</li>
+                <li><b>捏合</b>　放大最近的那张照片</li>
                 <li><b>张开手掌</b>　雪花散开</li>
-                <li><b>握拳</b>　变成字 / 复原</li>
+                <li><b>握拳</b>　回到圣诞树</li>
             </ul>
             <div class="acts">
                 <button class="btn-main" id="startBtn" type="button">开启摄像头与手势</button>
@@ -491,7 +484,7 @@
         };
 
         const TREE = { h: 26, r: 9.4 };
-        const MODE_LABEL = { TREE: '圣诞树', TEXT: '文字形态', SCATTER: '散开的星尘', FOCUS: '正在查看照片' };
+        const MODE_LABEL = { TREE: '圣诞树', SCATTER: '散开的星尘', FOCUS: '正在查看照片' };
 
         const state = {
             mode: 'TREE',
@@ -601,7 +594,6 @@
         const N = Q.lights;
         const posArr = new Float32Array(N * 3);
         const treeArr = new Float32Array(N * 3);
-        const textArr = new Float32Array(N * 3);
         const scatArr = new Float32Array(N * 3);
         const sizeArr = new Float32Array(N);
         const phaseArr = new Float32Array(N);
@@ -728,7 +720,6 @@
                 mesh, count,
                 pos: new Float32Array(count * 3),
                 tree: new Float32Array(count * 3),
-                text: new Float32Array(count * 3),
                 scat: new Float32Array(count * 3),
                 rot: new Float32Array(count * 3),
                 trot: new Float32Array(count * 3),
@@ -965,67 +956,6 @@
         scene.add(snow);
 
         /* =========================================================
-           8. 文字目标点
-           ========================================================= */
-        let textSamples = new Float32Array(0);
-
-        function buildTextSamples() {
-            const cw = 2048, ch = 1024;
-            const c = document.createElement('canvas');
-            c.width = cw; c.height = ch;
-            const x = c.getContext('2d');
-            x.fillStyle = '#000';
-            x.fillRect(0, 0, cw, ch);
-            x.fillStyle = '#fff';
-            x.textAlign = 'center';
-            x.textBaseline = 'middle';
-            x.font = "600 210px 'Cinzel', 'Songti SC', serif";
-            x.fillText('MERRY', cw / 2, ch * 0.3);
-            x.fillText('CHRISTMAS', cw / 2, ch * 0.7);
-
-            const data = x.getImageData(0, 0, cw, ch).data;
-            const step = 4;
-            const out = [];
-            for (let y = 0; y < ch; y += step) {
-                for (let px = 0; px < cw; px += step) {
-                    if (data[(y * cw + px) * 4] > 110) {
-                        out.push((px / cw) - 0.5, 0.5 - (y / ch));
-                    }
-                }
-            }
-            textSamples = new Float32Array(out);
-            assignTextTargets();
-        }
-
-        function assignTextTargets() {
-            const n = textSamples.length / 2;
-            const fov = THREE.MathUtils.degToRad(camera.fov);
-            const viewH = 2 * camera.position.z * Math.tan(fov / 2);
-            const viewW = viewH * camera.aspect;
-            const W = Math.min(34, viewW * 0.9);
-            const H = Math.min(27, viewH * 0.74);
-            const cy = 1.2;
-
-            if (n === 0) { textArr.fill(0); return; }
-
-            for (let i = 0; i < N; i++) {
-                const k = Math.floor(i / N * n) % n;
-                textArr[i * 3] = textSamples[k * 2] * W;
-                textArr[i * 3 + 1] = textSamples[k * 2 + 1] * H + cy;
-                textArr[i * 3 + 2] = 0;
-            }
-
-            ornSets.forEach(set => {
-                for (let i = 0; i < set.count; i++) {
-                    const k = Math.floor(i / set.count * n) % n;
-                    set.text[i * 3] = textSamples[k * 2] * W;
-                    set.text[i * 3 + 1] = textSamples[k * 2 + 1] * H + cy;
-                    set.text[i * 3 + 2] = 0;
-                }
-            });
-        }
-
-        /* =========================================================
            9. 视图适配
            ========================================================= */
         function fitView() {
@@ -1054,8 +984,7 @@
         function setMode(m) {
             state.mode = m;
             $('#stateLabel').textContent = MODE_LABEL[m] || '';
-            document.getElementById('btnShape').classList.toggle('active', m === 'TEXT');
-            if (m === 'TREE' || m === 'TEXT') state.saved = m;
+            if (m === 'TREE' || m === 'SCATTER') state.saved = m;
             if (m !== 'FOCUS') state.focus = null;
         }
 
@@ -1064,13 +993,14 @@
             const dist = 16;
             const vh = 2 * dist * Math.tan(fov / 2);
             const vw = vh * camera.aspect;
-            return Math.min(vw * 0.64 / 1.66, vh * 0.44 / 1.14, 6.0);
+            return Math.min(vw * 0.68 / 1.66, vh * 0.48 / 1.14, 6.0);
         }
 
         const raycaster = new THREE.Raycaster();
         const ndc = new THREE.Vector2();
+        const projVec = new THREE.Vector3();
 
-        function pickPhoto(sx, sy) {
+        function pickPhoto(sx, sy, magnetic = false) {
             ndc.set((sx / innerWidth) * 2 - 1, -(sy / innerHeight) * 2 + 1);
             raycaster.setFromCamera(ndc, camera);
             const hits = [];
@@ -1079,7 +1009,29 @@
                 if (h) hits.push(h);
             });
             const res = raycaster.intersectObjects(hits, false);
-            return res.length ? res[0].object.parent : null;
+            if (res.length) return res[0].object.parent;
+            if (!magnetic || !photos.length) return null;
+
+            // 手势捏合磁吸兜底：优先找离光标最近的前排照片
+            let best = null;
+            let bestScore = Infinity;
+            mainGroup.updateMatrixWorld();
+            for (const g of photos) {
+                g.getWorldPosition(projVec);
+                const depth = projVec.z;
+                projVec.project(camera);
+                if (projVec.z < -1 || projVec.z > 1) continue;
+                const px = (projVec.x * 0.5 + 0.5) * innerWidth;
+                const py = (-projVec.y * 0.5 + 0.5) * innerHeight;
+                const dist = Math.hypot(px - sx, py - sy);
+                // 给更靠镜头前的照片轻微加权
+                const score = dist - depth * 1.6;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = g;
+                }
+            }
+            return best;
         }
 
         /* =========================================================
@@ -1142,37 +1094,46 @@
         }
 
         function classify(L) {
-            const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y, (L[a].z || 0) - (L[b].z || 0));
-            let avg = 0;
-            [8, 12, 16, 20].forEach(i => avg += d(i, 0));
-            avg /= 4;
-            const pinch = Math.hypot(L[4].x - L[8].x, L[4].y - L[8].y);
-            if (avg < 0.27) return 'fist';
-            if (pinch < 0.055) return 'pinch';
-            if (avg > 0.43) return 'open';
+            // 用手掌基准尺寸（手腕 0 到中指根部 9）归一化，消除手离镜头远近带来的误差
+            const palm = Math.max(0.06, Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y));
+            const d2 = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y) / palm;
+
+            // 拇指尖(4)与食指尖(8)归一化距离
+            const pinchRatio = d2(4, 8);
+            // 中指/无名指/小指尖到手腕距离（判断是捏合还是握拳）
+            const otherAvg = (d2(12, 0) + d2(16, 0) + d2(20, 0)) / 3;
+            const allAvg = (d2(8, 0) + d2(12, 0) + d2(16, 0) + d2(20, 0)) / 4;
+
+            // 迟滞阈值：进入捏合更严，保持捏合更宽松，防止闪烁误退出
+            const wasPinch = hand.stable === 'pinch';
+            const pinchTh = wasPinch ? 0.50 : 0.36;
+
+            if (pinchRatio < pinchTh && otherAvg > 0.95) return 'pinch';
+            if (allAvg < 1.12) return 'fist';
+            if (allAvg > 1.72 && pinchRatio > 0.52) return 'open';
             return 'none';
         }
 
         function onGesture(g) {
             const now = performance.now();
             if (g === 'fist') {
-                if (now - hand.lastAction < (state.mode === 'FOCUS' || state.mode === 'SCATTER' ? 340 : 900)) return;
-                if (state.mode === 'FOCUS' || state.mode === 'SCATTER') setMode(state.saved);
-                else if (state.mode === 'TREE') setMode('TEXT');
-                else setMode('TREE');
-                hand.lastAction = now;
+                if (now - hand.lastAction < 450) return;
+                if (state.mode !== 'TREE') {
+                    setMode('TREE');
+                    hand.lastAction = now;
+                }
             } else if (g === 'pinch') {
-                if (state.mode === 'FOCUS' || now - hand.lastAction < 750) return;
-                const g2 = pickPhoto(cursorAt.x, cursorAt.y);
+                if (state.mode === 'FOCUS' || now - hand.lastAction < 600) return;
+                const g2 = pickPhoto(cursorAt.x, cursorAt.y, true);
                 if (g2) {
+                    state.saved = state.mode === 'SCATTER' ? 'SCATTER' : 'TREE';
                     state.focus = g2;
                     state.mode = 'FOCUS';
                     $('#stateLabel').textContent = MODE_LABEL.FOCUS;
                     hand.lastAction = now;
                 }
             } else if (g === 'open') {
-                if (state.mode === 'SCATTER' || now - hand.lastAction < 900) return;
-                state.saved = (state.mode === 'TEXT') ? 'TEXT' : 'TREE';
+                if (state.mode === 'SCATTER' || now - hand.lastAction < 700) return;
                 setMode('SCATTER');
                 hand.lastAction = now;
             }
@@ -1194,29 +1155,33 @@
             state.handSeen = performance.now();
             const L = res.landmarks[0];
 
-            // 光标（前置摄像头镜像）
-            const sx = (1 - L[8].x) * innerWidth;
-            const sy = L[8].y * innerHeight;
-            cursorAt.tx = sx;
-            cursorAt.ty = sy;
+            // 光标取拇指尖与食指尖中点，捏合时不会明显偏移
+            const mx = (L[4].x + L[8].x) * 0.5;
+            const my = (L[4].y + L[8].y) * 0.5;
+            cursorAt.tx = (1 - mx) * innerWidth;
+            cursorAt.ty = my * innerHeight;
             cursorEl.classList.add('on');
 
-            // 手掌位置控制旋转
-            const px = 1 - L[9].x;
-            ROT.y += (clamp((px - 0.5) * 4.6, -2.4, 2.4) - ROT.y) * 0.18;
-            ROT.x += (clamp((L[9].y - 0.5) * 1.8, -0.75, 0.75) - ROT.x) * 0.18;
-
-            // 手势稳定性
             const g = classify(L);
+
+            // 捏合或查看照片时暂停手势转动，方便瞄准不跑偏
+            if (g !== 'pinch' && state.mode !== 'FOCUS') {
+                const px = 1 - L[9].x;
+                ROT.y += (clamp((px - 0.5) * 4.6, -2.4, 2.4) - ROT.y) * 0.16;
+                ROT.x += (clamp((L[9].y - 0.5) * 1.8, -0.75, 0.75) - ROT.x) * 0.16;
+            }
+
+            // 手势防抖：需要连续多帧一致才切换
             if (g === hand.pending) hand.count++;
             else { hand.pending = g; hand.count = 0; }
 
-            if (hand.count >= 1 && hand.stable !== g) {
+            const needFrames = g === 'none' ? 3 : 2;
+            if (hand.count >= needFrames && hand.stable !== g) {
                 const prev = hand.stable;
                 hand.stable = g;
-                if (prev === 'pinch' && state.mode === 'FOCUS' && g !== 'pinch') {
-                    state.mode = 'SCATTER';
-                    $('#stateLabel').textContent = MODE_LABEL.SCATTER;
+                if (prev === 'pinch' && state.mode === 'FOCUS' && g === 'none') {
+                    // 松开捏合回到进入前的形态，避免突然炸成散开
+                    setMode(state.saved);
                     hand.lastAction = performance.now();
                 } else if (g !== 'none') {
                     onGesture(g);
@@ -1334,7 +1299,7 @@
             if (touch.moved < 14 && performance.now() - touch.t < 420) {
                 const hit = pickPhoto(e.clientX, e.clientY);
                 if (hit) {
-                    state.saved = (state.mode === 'TEXT') ? 'TEXT' : 'TREE';
+                    state.saved = (state.mode === 'SCATTER') ? 'SCATTER' : 'TREE';
                     state.focus = hit;
                     state.mode = 'FOCUS';
                     $('#stateLabel').textContent = MODE_LABEL.FOCUS;
@@ -1384,11 +1349,6 @@
                 img.src = url;
             });
             e.target.value = '';
-        });
-
-        $('#btnShape').addEventListener('click', () => {
-            if (state.mode === 'TEXT') setMode('TREE');
-            else { state.saved = 'TEXT'; setMode('TEXT'); }
         });
 
         $('#btnFull').addEventListener('click', () => {
@@ -1442,8 +1402,8 @@
             /* 旋转目标 */
             const idle = now - idleAt > 5200 && now - state.handSeen > 5200;
             if (idle) ROT.y += dt * 0.12;
-            const targetRotY = (state.mode === 'TEXT' || state.mode === 'FOCUS') ? 0 : ROT.y;
-            const targetRotX = (state.mode === 'TEXT' || state.mode === 'FOCUS') ? 0 : ROT.x;
+            const targetRotY = state.mode === 'FOCUS' ? 0 : ROT.y;
+            const targetRotX = state.mode === 'FOCUS' ? 0 : ROT.x;
             mainGroup.rotation.y += (targetRotY - mainGroup.rotation.y) * Math.min(1, k * 1.6);
             mainGroup.rotation.x += (targetRotX - mainGroup.rotation.x) * Math.min(1, k * 1.6);
             mainGroup.updateMatrixWorld();
@@ -1454,7 +1414,7 @@
             if (hand.seen) cursorEl.style.transform = `translate(${cursorAt.x}px, ${cursorAt.y}px)`;
 
             /* 光点 */
-            const tgt = state.mode === 'TEXT' ? textArr : (state.mode === 'SCATTER' ? scatArr : treeArr);
+            const tgt = state.mode === 'SCATTER' ? scatArr : treeArr;
             for (let i = 0; i < N * 3; i++) posArr[i] += (tgt[i] - posArr[i]) * k;
             lightGeo.attributes.position.needsUpdate = true;
             lightMat.uniforms.uTime.value = T;
@@ -1466,8 +1426,7 @@
                 for (let i = 0; i < o.count; i++) {
                     const i3 = i * 3;
                     let arr, ts;
-                    if (state.mode === 'TEXT') { arr = o.text; ts = 0.0012; }
-                    else if (state.mode === 'SCATTER') { arr = o.scat; ts = o.base[i]; }
+                    if (state.mode === 'SCATTER') { arr = o.scat; ts = o.base[i]; }
                     else { arr = o.tree; ts = o.base[i]; }
 
                     o.pos[i3] += (arr[i3] - o.pos[i3]) * k;
@@ -1500,7 +1459,6 @@
                 starRef.rotation.z = Math.sin(T * 0.37) * 0.08;
                 const pulse = 1 + Math.sin(T * 1.6) * 0.045;
                 starRef.scale.setScalar(pulse);
-                if (state.mode === 'TEXT') starRef.scale.setScalar(0.001);
             }
 
             /* 照片 */
@@ -1520,10 +1478,6 @@
                     px = g.userData.scatPos.x; py = g.userData.scatPos.y; pz = g.userData.scatPos.z;
                     rx = T * 0.4 + i; ry = T * 0.3; rz = 0;
                     sc = 0.9;
-                } else if (state.mode === 'TEXT') {
-                    px = g.userData.treePos.x; py = g.userData.treePos.y; pz = g.userData.treePos.z;
-                    rx = g.userData.treeRot.x; ry = g.userData.treeRot.y; rz = g.userData.treeRot.z;
-                    sc = 0.001;
                 } else {
                     px = g.userData.treePos.x; py = g.userData.treePos.y; pz = g.userData.treePos.z;
                     rx = g.userData.treeRot.x; ry = g.userData.treeRot.y; rz = g.userData.treeRot.z;
@@ -1588,19 +1542,13 @@
            16. 启动
            ========================================================= */
         fitView();
-        buildTextSamples();
         requestAnimationFrame(tick);
-
-        if (document.fonts && document.fonts.ready) {
-            document.fonts.ready.then(() => buildTextSamples());
-        }
 
         let resizeTimer = 0;
         addEventListener('resize', () => {
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(() => {
                 fitView();
-                buildTextSamples();
             }, 180);
         });
 
