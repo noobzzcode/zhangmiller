@@ -896,18 +896,24 @@
             }
             const g = new THREE.Group();
             const frame = new THREE.Mesh(frameGeo, frameMat);
-            const pic = new THREE.Mesh(picGeo, new THREE.MeshStandardMaterial({
-                map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.3,
-                roughness: 0.62, metalness: 0.06, side: THREE.DoubleSide
-            }));
+            const picMat = new THREE.MeshStandardMaterial({
+                map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.32,
+                roughness: 0.62, metalness: 0.06, side: THREE.FrontSide
+            });
+            const pic = new THREE.Mesh(picGeo, picMat);
             pic.position.z = 0.031;
+            const picBack = new THREE.Mesh(picGeo, picMat);
+            picBack.position.z = -0.031;
+            picBack.rotation.y = Math.PI;
             const hit = new THREE.Mesh(hitGeo, hitMat);
             hit.position.z = 0.07;
             hit.userData.isHit = true;
-            g.add(frame, pic, hit);
+            g.add(frame, pic, picBack, hit);
 
-            const t = 0.04 + Math.random() * 0.62;
-            const a = Math.random() * Math.PI * 2;
+            const idx = photos.length;
+            const t = 0.08 + ((idx * 0.13) % 0.56);
+            // 沿圆周均匀错开角度，保证打开页面时正面总有照片对着镜头
+            const a = Math.PI * 0.5 + idx * (Math.PI * 2 / 6) + (Math.random() - 0.5) * 0.25;
             const rr = TREE.r * (1 - t) + 2.4;
             g.userData.treePos = new THREE.Vector3(Math.cos(a) * rr, -TREE.h / 2 + t * TREE.h, Math.sin(a) * rr);
             g.userData.treeRot = new THREE.Euler(0, -a + Math.PI / 2, (Math.random() - 0.5) * 0.22);
